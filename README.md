@@ -1,14 +1,38 @@
-# EC Comic (Spring Boot + n8n AI Workflow)
+# EC Comic — AI-Assisted Automated Code Repair
 
-EC Comic is a Spring Boot manga catalog, parser, downloader, and read-only WebDAV service paired with an **n8n + Google Gemini AI self-healing workflow**. It keeps the workspace layout (`books`, `storage`, `zips`, and `error`), reads source-site selectors and endpoints from `application.yml`, and uses an automated n8n pipeline to register books, track async parse tasks, and generate backward-compatible parser fixes with unit tests whenever a source page format changes.
+EC Comic is a manga catalog and parsing service built around an **AI-assisted code-repair architecture**. When an asynchronous parse task fails, an n8n workflow gathers repository context and live source-page evidence, asks Google Gemini to diagnose parser defects, and can apply a constrained source-code patch with a regression test for developer review.
 
-## n8n Automation & AI Self-Healing Workflow
+The repair pipeline is designed to keep routine ingestion automated while making code changes reviewable. The model proposes a fix; a repository script validates and applies exact text edits only to allowed files. The workflow does not deploy the change. Developers inspect the diff, run the test suite, and decide whether to build and release it.
 
-A key highlight of this project is the end-to-end **n8n automation workflow** exported in [`n8n/ec-comic-add-and-parse.json`](n8n/ec-comic-add-and-parse.json) alongside its repository helper script [`scripts/n8n-autofix.mjs`](scripts/n8n-autofix.mjs).
+## Architecture at a Glance
 
-It automates the full intake-to-parse lifecycle—from submitting a book code via a browser form or webhook, authenticating with Keycloak, deduplicating against the existing catalog, and polling async parse tasks, all the way to **AI-assisted root-cause analysis and code patching** when a parser failure occurs.
+```text
+Book code (form or webhook)
+        │
+        ▼
+n8n intake ── Keycloak auth ── catalog check ── async parse task
+                                                    │
+                                      parse succeeds│parse fails
+                                           ┌────────┴────────┐
+                                           ▼                 ▼
+                                         Done       Gather code + page context
+                                                            │
+                                                            ▼
+                                                     Gemini diagnosis
+                                                            │
+                                                            ▼
+                                              Structured patch + regression test
+                                                            │
+                                                            ▼
+                                             Allowlisted patch application
+                                                            │
+                                                            ▼
+                                                  Developer review and test
+```
 
-### End-to-End Architecture
+The runnable n8n workflow is [`n8n/ec-comic-add-and-parse.json`](n8n/ec-comic-add-and-parse.json); repository context and patch handling live in [`scripts/n8n-autofix.mjs`](scripts/n8n-autofix.mjs).
+
+### AI-Assisted Repair Flow
 
 ```mermaid
 flowchart TD
@@ -24,7 +48,7 @@ flowchart TD
     Poll -->|done| Success["ParseSuccessResult"]
     Poll -->|terminate / cancel / error| Err["HandleParseError"]
 
-    subgraph AI["AI Self-Healing Parser Pipeline"]
+    subgraph AI["AI-Assisted Parser Repair Pipeline"]
         direction TB
         Err --> Ctx["ReadRepoContext (scripts/n8n-autofix.mjs read-context)"]
         Ctx --> Fetch["FetchBookPage & FetchReaderPage -> PrepareAiPrompt"]
@@ -33,16 +57,16 @@ flowchart TD
         Agent --> ParseOut["ParseAiOutput (Resilient JSON Parser)"]
         ParseOut --> Gate{"ShouldApplyFix (canAutoFix && edits > 0)"}
         Gate -->|Yes| Patch["EncodePatchPayload -> ApplyFixAndDeploy (apply-only)"]
-        Patch --> PatchOk{"DidDeploySucceed"}
-        PatchOk -->|Yes| CodeUpdated["FixBuiltResult (Changes written for manual review & build)"]
+        Patch --> PatchOk{"Patch applied?"}
+        PatchOk -->|Yes| CodeUpdated["PatchReadyForReview"]
         Gate -->|No| ErrOut["ParseErrorResult (Diagnostics + AI analysis)"]
         PatchOk -->|No| ErrOut
     end
 ```
 
-### AI Node Deep Dive (`AnalyzeAndFixAgent` + `GoogleGeminiModel`)
+### Repair Design and Guardrails
 
-When a parse task terminates with an error, the workflow automatically enters the AI self-healing branch:
+When a parse task terminates with an error, the workflow enters the repair branch:
 
 1. **Context Gathering (`ReadRepoContext`, `FetchBookPage`, `FetchReaderPage`, `PrepareAiPrompt`)**
    - Executes `scripts/n8n-autofix.mjs read-context` against the mounted repository to read `ComicService.java`, `application.yml`, and `ComicServiceTest.java`, extract the failing chapter code, and resolve source URL templates dynamically from configuration.
@@ -50,8 +74,8 @@ When a parse task terminates with an error, the workflow automatically enters th
 2. **AI Diagnosis & Patch Generation (`AnalyzeAndFixAgent` + `GoogleGeminiModel`)**
    - Uses n8n's LangChain AI Agent node (`@n8n/n8n-nodes-langchain.agent`) connected to Google Gemini (`@n8n/n8n-nodes-langchain.lmChatGoogleGemini`, `temperature: 0.1`).
    - Enforces strict engineering guardrails in its system prompt:
-     - **100% Backward Compatibility**: Never removes, replaces, or weakens existing `READER_RECORD_LAYOUTS` entries or existing catalog/reader parsing rules; new layouts must coexist cleanly without breaking previously supported comics.
-     - **Mandatory Regression Unit Tests**: Whenever `canAutoFix: true` modifies `ComicService.java`, the AI must also append a new `@Test` regression case in `src/test/java/ind/ec/comic/service/ComicServiceTest.java` without altering existing tests.
+     - ** Backward Compatibility**: Never removes, replaces, or weakens existing `READER_RECORD_LAYOUTS` entries or existing catalog/reader parsing rules; new layouts must coexist cleanly without breaking previously supported comics.
+     - **Regression Test Generation Requirement**: Whenever `canAutoFix: true` modifies `ComicService.java`, the AI must also append a new `@Test` regression case in `src/test/java/ind/ec/comic/service/ComicServiceTest.java` without altering existing tests.
      - **Safe Abstention**: For transient network failures, 404/deleted titles, or ambiguous external outages, the agent returns `canAutoFix: false` and `edits: []` so repository files remain untouched.
    - Produces a structured JSON object containing `canAutoFix`, `rootCause`, `summary`, and verbatim `search`/`replace` `edits`.
 3. **Resilient Output Parsing (`ParseAiOutput`)**
@@ -59,7 +83,17 @@ When a parse task terminates with an error, the workflow automatically enters th
 4. **Guarded File Patching (`EncodePatchPayload` -> `ApplyFixAndDeploy`)**
    - Encodes the `edits` array in UTF-8 Base64 and invokes `scripts/n8n-autofix.mjs apply-only`.
    - Enforces a strict file-path allowlist (`src/main/`, `src/test/`, `pom.xml`), blocks path traversal, and preserves original LF/CRLF line endings.
-   - **Human-in-the-loop by design**: The workflow writes the proposed code and unit-test edits directly to disk without automatically rebuilding or restarting the service (no JDK/Maven required inside the n8n container). Developers can review `git diff`, run `mvn test`, and deploy once verified.
+   - **Human review before release**: The `apply-only` command writes the proposed code and test edits to disk. It does not run a build, restart the service, or deploy. Developers review `git diff`, run `mvn test`, and build or deploy only after verification.
+
+### Technology Highlights
+
+- **Application:** Java 17, Spring Boot, Spring Security, Jsoup, REST APIs, asynchronous task management, and read-only WebDAV.
+- **Automation:** n8n workflow orchestration for intake, authentication, catalog deduplication, task polling, and failure handling.
+- **AI:** LangChain AI Agent node connected to Google Gemini for evidence-based diagnosis and structured patch proposals.
+- **Repair controls:** Repository context gathering, abstention for non-code failures, strict edit allowlist, exact search/replace edits, backward-compatibility guidance, and regression-test requirements.
+- **Identity and deployment:** Keycloak OIDC integration and Docker Compose support.
+
+The comic catalog, parser, downloader, Web UI, and WebDAV endpoint provide the application context in which the repair workflow operates. The sections below document setup and service capabilities.
 
 ### Setting Up the n8n Workflow
 
