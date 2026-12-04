@@ -1,0 +1,22 @@
+# Maven build output
+target/
+
+# Downloaded comic data and generated archives
+comic-workspace/
+
+# Legacy Node.js implementation
+nodejs_ec_comic/
+nodejs_webdav_server/
+
+# Temporary Maven repository used for local builds
+.m2repo/
+
+# IDE files
+.idea/
+.vscode/
+*.iml
+*.bat
+
+# OS files
+.DS_Store
+Thumbs.db

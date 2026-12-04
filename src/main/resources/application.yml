@@ -1,0 +1,43 @@
+server:
+  port: ${SERVICE_PORT:8080}
+
+webdav:
+  enabled: ${WEBDAV_ENABLED:true}
+  port: ${WEBDAV_PORT:2000}
+  username: ${WEBDAV_USERNAME:test}
+  password: ${WEBDAV_PASSWORD:test}
+  zips-path: ${WEBDAV_ZIPS_PATH:}
+
+spring:
+  application:
+    name: ec-comic
+  web:
+    resources:
+      cache:
+        cachecontrol:
+          no-store: true
+
+keycloak:
+  enabled: ${AUTH_ENABLED:true}
+  url: ${KEYCLOAK_URL:http://localhost:3000}
+  realm: ${KEYCLOAK_REALM:ec-system-realm}
+  client-id: ${KEYCLOAK_CLIENT_ID:ec-comic}
+  issuer-uri: ${KEYCLOAK_ISSUER_URI:}
+  jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:}
+
+comic:
+  workspace: ${COMIC_WORKSPACE:./comic-workspace}
+  source:
+    book-url: ${COMIC_BOOK_URL:https://source.example.com/html/{bookCode}.html}
+    reader-url: ${COMIC_READER_URL:https://source.example.com/online/new-{bookCode}.html?ch={chapterCode}}
+    reader-fallback-url: ${COMIC_READER_FALLBACK_URL:https://fallback.example.com/online/new-{bookCode}.html?ch={chapterCode}}
+    image-domain-prefix: ${COMIC_IMAGE_DOMAIN_PREFIX:.}
+    user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36
+    timeout: 20s
+    request-delay: 2s
+    title-selector: meta[name=name]
+    chapter-selector: 'a.Ch, a.Vol'
+    chapter-page-selector: ""
+    image-selector: ""
+    next-selector: ""
+    image-attribute: src

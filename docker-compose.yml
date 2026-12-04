@@ -1,0 +1,31 @@
+services:
+  ec-comic:
+    image: eclipse-temurin:17-jre-jammy
+    container_name: ec-comic
+    working_dir: /app
+    volumes:
+      - ./target/ec-comic-1.0.0.jar:/app/app.jar:ro
+      - ./comic-workspace:/data/comic-workspace
+    environment:
+      COMIC_WORKSPACE: /data/comic-workspace
+      COMIC_BOOK_URL: ${COMIC_BOOK_URL:-https://source.example.com/html/{bookCode}.html}
+      COMIC_READER_URL: ${COMIC_READER_URL:-https://source.example.com/online/new-{bookCode}.html?ch={chapterCode}}
+      COMIC_READER_FALLBACK_URL: ${COMIC_READER_FALLBACK_URL:-https://fallback.example.com/online/new-{bookCode}.html?ch={chapterCode}}
+      COMIC_IMAGE_DOMAIN_PREFIX: ${COMIC_IMAGE_DOMAIN_PREFIX:-.}
+      SERVICE_PORT: 8060
+      WEBDAV_ENABLED: "true"
+      WEBDAV_PORT: 2000
+      WEBDAV_USERNAME: ${WEBDAV_USERNAME:-test}
+      WEBDAV_PASSWORD: ${WEBDAV_PASSWORD:-test}
+      WEBDAV_ZIPS_PATH: ${WEBDAV_ZIPS_PATH:-/data/comic-workspace/zips}
+      AUTH_ENABLED: ${AUTH_ENABLED:-true}
+      KEYCLOAK_URL: ${KEYCLOAK_URL:-http://localhost:3000}
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM:-ec-system-realm}
+      KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-ec-comic-app}
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-}
+      KEYCLOAK_JWK_SET_URI: ${KEYCLOAK_JWK_SET_URI:-}
+    ports:
+      - "8060:8060"
+      - "2000:2000"
+    command: ["java", "-jar", "/app/app.jar"]
+    restart: unless-stopped

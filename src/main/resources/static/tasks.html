@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>任務管理｜EC Comic</title><link rel="stylesheet" href="/app.css"></head>
+<body class="auth-pending" data-required-role="system-maintainer"><main class="shell"><header class="topbar"><a class="brand" href="/">EC <span>COMIC</span></a><a class="back-link" href="/books.html">← 漫畫清單</a></header>
+<section class="page-head"><p class="eyebrow">TASK QUEUE</p><h1>任務管理</h1><p class="intro">追蹤解析、下載與打包任務。執行中的任務會自動更新進度。</p></section>
+<section class="toolbar"><div><strong id="task-count">0</strong><span class="muted"> 個任務</span></div><button id="refresh-tasks" class="button secondary" type="button">重新整理</button></section>
+<div id="task-notice" class="notice" hidden></div><section id="task-list" class="task-list"></section>
+<footer>EC COMIC <span>·</span> PERSONAL LIBRARY</footer></main>
+<div id="task-dialog" class="task-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" hidden><div class="task-dialog-card"><button id="dialog-close" class="dialog-close" aria-label="關閉">×</button><p class="eyebrow">TASK DETAIL</p><h2 id="dialog-title">任務進度</h2><div id="dialog-content"></div></div></div>
+<script type="module" src="/tasks.js?v=lan-http-20261203"></script></body></html>

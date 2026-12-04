@@ -1,0 +1,1275 @@
+{
+  "name": "EcComic - Add Book and Trigger Parse",
+  "active": false,
+  "nodes": [
+    {
+      "id": "node-form-trigger",
+      "name": "FormTrigger",
+      "notes": "Web form entry point so users can enter a book code directly in the browser.",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        -144
+      ],
+      "parameters": {
+        "formTitle": "EcComic 新增書籍並觸發解析",
+        "formDescription": "輸入書籍代碼（code）以新增至 EcComic 並自動啟動解析任務。",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "code",
+              "placeholder": "例如：1001",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "title",
+              "placeholder": "選填，留空將於解析後自動填入"
+            },
+            {
+              "fieldLabel": "completed",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "false"
+                  },
+                  {
+                    "option": "true"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "is18Limit",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "false"
+                  },
+                  {
+                    "option": "true"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "options": {
+          "buttonLabel": "新增並開始解析",
+          "path": "ec-comic-add-and-parse",
+          "respondWithOptions": {
+            "values": {
+              "formSubmittedText": "已收到請求，正在背景新增書籍並等待解析結果。"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "node-webhook",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        128
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ec-comic/add-and-parse",
+        "responseMode": "lastNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "node-normalize-input",
+      "name": "NormalizeInput",
+      "notes": "Reads book code from FormTrigger or Webhook and centralizes EcComic API, Keycloak, and mounted repo settings.",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        256,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "field-trigger-source",
+              "name": "triggerSource",
+              "type": "string",
+              "value": "={{ $json.formMode ? 'form' : 'webhook' }}"
+            },
+            {
+              "id": "field-code",
+              "name": "code",
+              "type": "string",
+              "value": "={{ String($json.code ?? $json.body?.code ?? $json.query?.code ?? '').trim() }}"
+            },
+            {
+              "id": "field-title",
+              "name": "title",
+              "type": "string",
+              "value": "={{ String($json.title ?? $json.body?.title ?? $json.query?.title ?? '').trim() }}"
+            },
+            {
+              "id": "field-completed",
+              "name": "completed",
+              "type": "boolean",
+              "value": "={{ String($json.completed ?? $json.body?.completed ?? false).toLowerCase() === 'true' }}"
+            },
+            {
+              "id": "field-is18limit",
+              "name": "is18Limit",
+              "type": "boolean",
+              "value": "={{ String($json.is18Limit ?? $json.body?.is18Limit ?? false).toLowerCase() === 'true' }}"
+            },
+            {
+              "id": "field-eccomic-url",
+              "name": "ecComicBaseUrl",
+              "type": "string",
+              "value": "http://host.docker.internal:8060"
+            },
+            {
+              "id": "field-keycloak-url",
+              "name": "keycloakTokenUrl",
+              "type": "string",
+              "value": "http://<KEYCLOAK_HOST>:3000/realms/ec-system-realm/protocol/openid-connect/token"
+            },
+            {
+              "id": "field-keycloak-client-id",
+              "name": "keycloakClientId",
+              "type": "string",
+              "value": "ec-comic-app"
+            },
+            {
+              "id": "field-repo-path",
+              "name": "ecComicRepoPath",
+              "type": "string",
+              "value": "/workspace/EcComic"
+            },
+            {
+              "id": "field-java-tools-path",
+              "name": "javaToolsPath",
+              "type": "string",
+              "value": "/java_tools"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-validate-code",
+      "name": "ValidateCode",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        496,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-code-format",
+              "leftValue": "={{ $json.code }}",
+              "operator": {
+                "operation": "regex",
+                "type": "string"
+              },
+              "rightValue": "^[A-Za-z0-9_-]{1,80}$"
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-keycloak-token",
+      "name": "GetKeycloakToken",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        768,
+        -96
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.keycloakTokenUrl }}",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "grant_type",
+              "value": "password"
+            },
+            {
+              "name": "client_id",
+              "value": "={{ $json.keycloakClientId }}"
+            },
+            {
+              "name": "username",
+              "value": "<KEYCLOAK_USERNAME>"
+            },
+            {
+              "name": "password",
+              "value": "<KEYCLOAK_PASSWORD>"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-add-book",
+      "name": "AddBook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1008,
+        -96
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('NormalizeInput').first().json.ecComicBaseUrl }}/api/books",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('GetKeycloakToken').first().json.access_token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ code: $('NormalizeInput').first().json.code, title: $('NormalizeInput').first().json.title, completed: $('NormalizeInput').first().json.completed, is18Limit: $('NormalizeInput').first().json.is18Limit }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "node-trigger-parse",
+      "name": "TriggerParseTask",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1248,
+        -96
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('NormalizeInput').first().json.ecComicBaseUrl }}/api/tasks",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('GetKeycloakToken').first().json.access_token }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ bookCode: $('NormalizeInput').first().json.code, type: 'parse' }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "node-set-active-task",
+      "name": "SetActiveParseTask",
+      "notes": "Tracks the latest parse taskId and Bearer token for both the initial run and post-AI-fix retry.",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1488,
+        -96
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "field-task-id",
+              "name": "taskId",
+              "type": "string",
+              "value": "={{ $json.id }}"
+            },
+            {
+              "id": "field-access-token",
+              "name": "accessToken",
+              "type": "string",
+              "value": "={{ $('GetKeycloakToken').first().json.access_token }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-wait-poll",
+      "name": "WaitBeforePoll",
+      "notes": "Wait 5 seconds before polling the parse task status.",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1728,
+        -96
+      ],
+      "parameters": {
+        "amount": 5,
+        "resume": "timeInterval",
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "node-get-task-status",
+      "name": "GetParseTaskStatus",
+      "notes": "Polls GET /api/tasks/{taskId} using the latest active taskId and accessToken.",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1968,
+        -96
+      ],
+      "parameters": {
+        "url": "={{ $('NormalizeInput').first().json.ecComicBaseUrl }}/api/tasks/{{ $('SetActiveParseTask').last().json.taskId }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('SetActiveParseTask').last().json.accessToken }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "node-check-task-status",
+      "name": "CheckTaskStatus",
+      "notes": "Routes parse task status: done -> success, pending/progressing -> keep polling, terminate/cancel/error/other -> error branch.",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        2208,
+        -96
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "cond-status-done",
+                    "leftValue": "={{ String($json.status ?? '') }}",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "string"
+                    },
+                    "rightValue": "done"
+                  }
+                ],
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                }
+              },
+              "renameOutput": true,
+              "outputKey": "done"
+            },
+            {
+              "conditions": {
+                "combinator": "or",
+                "conditions": [
+                  {
+                    "id": "cond-status-pending",
+                    "leftValue": "={{ String($json.status ?? '') }}",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "string"
+                    },
+                    "rightValue": "pending"
+                  },
+                  {
+                    "id": "cond-status-progressing",
+                    "leftValue": "={{ String($json.status ?? '') }}",
+                    "operator": {
+                      "operation": "equals",
+                      "type": "string"
+                    },
+                    "rightValue": "progressing"
+                  }
+                ],
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                }
+              },
+              "renameOutput": true,
+              "outputKey": "running"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "error"
+        }
+      }
+    },
+    {
+      "id": "node-parse-success-result",
+      "name": "ParseSuccessResult",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2480,
+        -240
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ JSON.stringify({ success: true, bookAdded: $('AddBook').isExecuted, book: $('AddBook').isExecuted ? $('AddBook').first().json : ($('FindExistingBook').first().json.existingBook ?? { code: $('NormalizeInput').first().json.code }), parseTask: $json }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "node-handle-parse-error",
+      "name": "HandleParseError",
+      "notes": "Entry point for parse task errors (terminate/cancel/polling failure). Routes to Gemini AI auto-fix pipeline (max 1 retry).",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2480,
+        128
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "node-prepare-read-args",
+      "name": "PrepareReadContextArgs",
+      "notes": "Why Code: Safely UTF-8 Base64-encodes the parse error message so special shell characters cannot corrupt the Execute Command CLI argument.",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2960,
+        176
+      ],
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nconst bookCode = $('NormalizeInput').first().json.code;\nconst errorText = String(item.error || item.message || 'Unknown parse error');\nconst errorBase64 = Buffer.from(errorText, 'utf8').toString('base64');\nreturn [{ json: { bookCode, errorText, errorBase64, parseTask: item } }];"
+      }
+    },
+    {
+      "id": "node-read-repo-context",
+      "name": "ReadRepoContext",
+      "notes": "Reads ComicService.java, application.yml, and ComicServiceTest.java from the mounted EcComic repository.",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "executeOnce": true,
+      "position": [
+        3200,
+        176
+      ],
+      "parameters": {
+        "command": "=node \"{{ $('NormalizeInput').first().json.ecComicRepoPath }}/scripts/n8n-autofix.mjs\" read-context --repo \"{{ $('NormalizeInput').first().json.ecComicRepoPath }}\" --book-code \"{{ $json.bookCode }}\" --error-base64 \"{{ $json.errorBase64 }}\""
+      }
+    },
+    {
+      "id": "node-parse-repo-context",
+      "name": "ParseRepoContext",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        3440,
+        176
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ JSON.parse($json.stdout) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "node-fetch-book-page",
+      "name": "FetchBookPage",
+      "notes": "Fetches the source site catalog HTML page for the failing bookCode.",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3680,
+        176
+      ],
+      "parameters": {
+        "url": "={{ $json.bookUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true,
+              "responseFormat": "text",
+              "outputPropertyName": "bookHtml"
+            }
+          },
+          "timeout": 20000
+        }
+      }
+    },
+    {
+      "id": "node-fetch-reader-page",
+      "name": "FetchReaderPage",
+      "notes": "Fetches the source site reader HTML page for the failing chapterCode.",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3920,
+        176
+      ],
+      "parameters": {
+        "url": "={{ $('ParseRepoContext').last().json.readerUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true,
+              "responseFormat": "text",
+              "outputPropertyName": "readerHtml"
+            }
+          },
+          "timeout": 20000
+        }
+      }
+    },
+    {
+      "id": "node-prepare-ai-prompt",
+      "name": "PrepareAiPrompt",
+      "notes": "Why Code: Extracts high-signal chapter link and script snippets from raw source HTML so Gemini receives concise debugging context without exceeding token limits.",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4160,
+        176
+      ],
+      "parameters": {
+        "jsCode": "const repoCtx = $('ParseRepoContext').last().json;\nconst errCtx = $('PrepareReadContextArgs').last().json;\nconst bookHtml = String($('FetchBookPage').last().json.bookHtml || '');\nconst readerHtml = String($input.first().json.readerHtml || '');\n\nconst extractTag = (html, regex, maxLen) => {\n  const matches = html.match(regex) || [];\n  return matches.join('\\n').slice(0, maxLen);\n};\n\nconst bookTitle = extractTag(bookHtml, /<(?:title|meta[^>]*name=[\"']?name[\"']?[^>]*)[^>]*>[^<]*(?:<\\/title>)?/gi, 1000);\nconst bookChapters = extractTag(bookHtml, /<a[^>]*class=[\"'][^\"']*(?:Ch|Vol)[^\"']*[\"'][^>]*>[\\s\\S]*?<\\/a>/gi, 8000);\nconst readerTitle = extractTag(readerHtml, /<title[^>]*>[\\s\\S]*?<\\/title>/gi, 500);\nconst readerScripts = extractTag(readerHtml, /<script[\\s\\S]*?<\\/script>/gi, 20000);\n\nreturn [{\n  json: {\n    bookCode: repoCtx.bookCode,\n    chapterCode: repoCtx.chapterCode,\n    bookUrl: repoCtx.bookUrl,\n    readerUrl: repoCtx.readerUrl,\n    parseError: errCtx.errorText,\n    bookSnippet: `${bookTitle}\\n${bookChapters}`.trim() || bookHtml.slice(0, 6000),\n    readerSnippet: `${readerTitle}\\n${readerScripts}`.trim() || readerHtml.slice(0, 12000),\n    comicServiceSource: repoCtx.comicServiceSource,\n    applicationYml: repoCtx.applicationYml,\n    comicServiceTestSource: repoCtx.comicServiceTestSource,\n  }\n}];"
+      }
+    },
+    {
+      "id": "node-ai-agent",
+      "name": "AnalyzeAndFixAgent",
+      "notes": "Uses Google Gemini to analyze the EcComic parse failure and propose exact, minimal search/replace code edits in strict raw JSON.",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        4416,
+        176
+      ],
+      "parameters": {
+        "hasOutputParser": false,
+        "options": {
+          "systemMessage": "You are a senior Java & Spring Boot engineer maintaining the EcComic manga parser.\nAnalyze the parse failure using the provided error message, source HTML/script snippets, application.yml, ComicService.java, and ComicServiceTest.java.\n\nRules:\n1. Only set canAutoFix=true if the error is clearly a parser/selector/layout/code defect in EcComic that can be fixed safely and cleanly.\n2. If the error is a transient network error, 404/deleted comic, or ambiguous external outage, set canAutoFix=false and edits=[].\n3. STRICT BACKWARD COMPATIBILITY: Every fix MUST preserve 100% support for all existing parser formats and existing comics.\n   - NEVER remove, replace, or weaken any existing entry in READER_RECORD_LAYOUTS.\n   - NEVER lower the priority/score bonus of any existing layout to force a new layout to win; instead, distinguish new layouts cleanly using dedicated native offset detection and/or recordLayoutScore criteria so all existing and new formats coexist without collisions.\n   - NEVER weaken existing catalog/fallback/part-suffix/multi-digit-host/Z-pair parsing logic.\n4. MANDATORY UNIT TEST: Whenever canAutoFix=true and you modify ComicService.java (or add a new parser format/case), your edits array MUST include an edit adding a new @Test regression case to src/test/java/ind/ec/comic/service/ComicServiceTest.java covering the newly supported format/case (with realistic assertions for the failing bookCode/layout). NEVER modify or delete existing unit tests.\n5. Only modify files under src/main/, src/test/, or pom.xml.\n6. Every edit's \"search\" field MUST be a verbatim, unique substring copied exactly from the provided source code.\n7. Output ONLY a single valid JSON object with NO markdown code fences (do NOT wrap in ```json or ```) and NO extra commentary before or after the JSON.\n\nRequired JSON schema:\n{\n  \"canAutoFix\": true,\n  \"rootCause\": \"Concise root cause explanation\",\n  \"summary\": \"Concise summary of the fix\",\n  \"edits\": [\n    {\n      \"filePath\": \"src/main/java/ind/ec/comic/service/ComicService.java\",\n      \"search\": \"exact existing code block\",\n      \"replace\": \"exact replacement code block\"\n    },\n    {\n      \"filePath\": \"src/test/java/ind/ec/comic/service/ComicServiceTest.java\",\n      \"search\": \"exact existing test anchor block\",\n      \"replace\": \"exact existing test anchor block plus the new @Test method\"\n    }\n  ]\n}"
+        },
+        "promptType": "define",
+        "text": "=EcComic parse failed for bookCode={{ $json.bookCode }} (chapter={{ $json.chapterCode }}).\n\n=== Parse Error ===\n{{ $json.parseError }}\n\n=== Book Page Snippet ({{ $json.bookUrl }}) ===\n{{ $json.bookSnippet }}\n\n=== Reader Page Snippet ({{ $json.readerUrl }}) ===\n{{ $json.readerSnippet }}\n\n=== src/main/resources/application.yml ===\n{{ $json.applicationYml }}\n\n=== src/main/java/ind/ec/comic/service/ComicService.java ===\n{{ $json.comicServiceSource }}\n\n=== src/test/java/ind/ec/comic/service/ComicServiceTest.java ===\n{{ $json.comicServiceTestSource }}"
+      }
+    },
+    {
+      "id": "node-gemini-model",
+      "name": "GoogleGeminiModel",
+      "notes": "Attach your Google Gemini (PaLM) API credential in n8n before running.",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        4320,
+        416
+      ],
+      "parameters": {
+        "options": {
+          "temperature": 0.1
+        }
+      }
+    },
+    {
+      "id": "node-should-apply-fix",
+      "name": "ShouldApplyFix",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        4880,
+        180
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-can-autofix",
+              "leftValue": "={{ Boolean($json.output?.canAutoFix) }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              }
+            },
+            {
+              "id": "cond-has-edits",
+              "leftValue": "={{ Array.isArray($json.output?.edits) ? $json.output.edits.length : 0 }}",
+              "operator": {
+                "operation": "gt",
+                "type": "number"
+              },
+              "rightValue": 0
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-encode-patch",
+      "name": "EncodePatchPayload",
+      "notes": "Why Code: Encodes Gemini's edits JSON array into UTF-8 Base64 so multi-line Java code passes safely through Execute Command.",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5120,
+        260
+      ],
+      "parameters": {
+        "jsCode": "const output = $input.first().json.output || {};\nconst edits = Array.isArray(output.edits) ? output.edits : [];\nconst editsBase64 = Buffer.from(JSON.stringify(edits), 'utf8').toString('base64');\nreturn [{ json: { aiAnalysis: output, editsBase64 } }];"
+      }
+    },
+    {
+      "id": "node-apply-fix-deploy",
+      "name": "ApplyFixAndDeploy",
+      "notes": "Applies AI-proposed edits directly to the mounted EcComic repo (no JDK/Maven build, no rollback).",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "executeOnce": true,
+      "position": [
+        5360,
+        260
+      ],
+      "parameters": {
+        "command": "=node \"{{ $('NormalizeInput').first().json.ecComicRepoPath }}/scripts/n8n-autofix.mjs\" apply-only --repo \"{{ $('NormalizeInput').first().json.ecComicRepoPath }}\" --edits-base64 \"{{ $json.editsBase64 }}\""
+      }
+    },
+    {
+      "id": "node-parse-deploy-result",
+      "name": "ParseDeployResult",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        5600,
+        260
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ JSON.parse($json.stdout) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "node-did-deploy-succeed",
+      "name": "DidDeploySucceed",
+      "notes": "Checks whether AI code edits were applied to disk.",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        5840,
+        260
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-applied",
+              "leftValue": "={{ Boolean($json.applied) }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-parse-error-result",
+      "name": "ParseErrorResult",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        6100,
+        48
+      ],
+      "parameters": {
+        "includeOtherFields": false,
+        "jsonOutput": "={{ JSON.stringify({ success: false, bookAdded: $('AddBook').isExecuted, status: $('HandleParseError').last().json.status ?? 'error', error: $('HandleParseError').last().json.error || $('HandleParseError').last().json.message || 'Parse task failed', book: $('AddBook').isExecuted ? $('AddBook').first().json : ($('FindExistingBook').first().json.existingBook ?? { code: $('NormalizeInput').first().json.code }), parseTask: $('HandleParseError').last().json, aiAnalysis: $('ParseAiOutput').isExecuted ? ($('ParseAiOutput').last().json.output ?? null) : null, applyResult: $('ParseDeployResult').isExecuted ? $('ParseDeployResult').last().json : null }) }}",
+        "mode": "raw",
+        "options": {}
+      }
+    },
+    {
+      "id": "node-invalid-code-result",
+      "name": "InvalidCodeResult",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        768,
+        176
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ JSON.stringify({ success: false, error: 'Invalid or missing book code. Code must match [A-Za-z0-9_-]{1,80}.' }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "node-get-book-catalog",
+      "name": "GetBookCatalog",
+      "notes": "Fetches GET /api/books with fullResponse=true (always 1 item with body array) to check if the book code already exists.",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        768,
+        -304
+      ],
+      "parameters": {
+        "url": "={{ $('NormalizeInput').first().json.ecComicBaseUrl }}/api/books",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.access_token }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "node-find-existing-book",
+      "name": "FindExistingBook",
+      "notes": "Checks case-insensitively whether the requested book code is already in GET /api/books.",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        976,
+        -304
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "field-book-exists",
+              "name": "bookExists",
+              "type": "boolean",
+              "value": "={{ Array.isArray($json.body) && $json.body.some(b => String(b.code || '').toLowerCase() === $('NormalizeInput').first().json.code.toLowerCase()) }}"
+            },
+            {
+              "id": "field-existing-book",
+              "name": "existingBook",
+              "type": "object",
+              "value": "={{ (Array.isArray($json.body) ? $json.body.find(b => String(b.code || '').toLowerCase() === $('NormalizeInput').first().json.code.toLowerCase()) : null) ?? {} }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-book-already-exists",
+      "name": "BookAlreadyExists",
+      "notes": "True -> book already exists (skip AddBook, go straight to TriggerParseTask). False -> add book first.",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1200,
+        -304
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-book-exists",
+              "leftValue": "={{ Boolean($json.bookExists) }}",
+              "operator": {
+                "operation": "true",
+                "singleValue": true,
+                "type": "boolean"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "node-fix-built-result",
+      "name": "FixBuiltResult",
+      "notes": "Final output after AI modifies the code on disk (stops before JDK/Maven build for manual review and build).",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        6100,
+        384
+      ],
+      "parameters": {
+        "includeOtherFields": false,
+        "jsonOutput": "={{ JSON.stringify({ success: true, status: 'code_updated', message: 'AI 已完成錯誤分析並套用程式碼修改（未執行建置與重啟，請手動檢查並 build）。', changedFiles: $json.changedFiles ?? [], failedEdits: $json.failedEdits ?? [], aiAnalysis: $('ParseAiOutput').isExecuted ? ($('ParseAiOutput').last().json.output ?? null) : null, applyResult: $json, book: $('AddBook').isExecuted ? $('AddBook').first().json : ($('FindExistingBook').first().json.existingBook ?? { code: $('NormalizeInput').first().json.code }), parseTask: $('HandleParseError').last().json }) }}",
+        "mode": "raw",
+        "options": {}
+      }
+    },
+    {
+      "id": "node-parse-ai-output",
+      "name": "ParseAiOutput",
+      "notes": "Why Code: Resiliently parses Gemini's raw JSON output even when wrapped in unclosed markdown fences (```json without closing ```) or nested under an output key, preventing N8nStructuredOutputParser crashes.",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4640,
+        180
+      ],
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nconst raw = item.output ?? item.text ?? item.response ?? item;\n\nfunction extractJsonObject(text) {\n  let cleaned = String(text ?? '').trim();\n  cleaned = cleaned.replace(/^```(?:json)?\\s*/i, '');\n  cleaned = cleaned.replace(/\\s*```\\s*$/i, '').trim();\n  try {\n    return JSON.parse(cleaned);\n  } catch {\n    const start = cleaned.indexOf('{');\n    const end = cleaned.lastIndexOf('}');\n    if (start >= 0 && end > start) {\n      return JSON.parse(cleaned.slice(start, end + 1));\n    }\n    throw new Error('No valid JSON object found in model output');\n  }\n}\n\nlet parsed;\nif (raw && typeof raw === 'object' && !Array.isArray(raw)) {\n  parsed = raw;\n} else {\n  try {\n    parsed = extractJsonObject(raw);\n  } catch (err) {\n    return [{\n      json: {\n        output: {\n          canAutoFix: false,\n          rootCause: `Failed to parse Gemini JSON output: ${err.message}`,\n          summary: 'AI response could not be parsed as valid JSON.',\n          edits: [],\n          rawOutput: String(raw ?? '').slice(0, 4000),\n        }\n      }\n    }];\n  }\n}\n\nconst normalized = (parsed && typeof parsed.output === 'object' && parsed.output !== null)\n  ? parsed.output\n  : parsed;\n\nreturn [{\n  json: {\n    output: {\n      canAutoFix: Boolean(normalized?.canAutoFix),\n      rootCause: String(normalized?.rootCause ?? ''),\n      summary: String(normalized?.summary ?? ''),\n      edits: Array.isArray(normalized?.edits) ? normalized.edits : [],\n    }\n  }\n}];",
+        "language": "javaScript",
+        "mode": "runOnceForAllItems"
+      }
+    }
+  ],
+  "connections": {
+    "AddBook": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "TriggerParseTask",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "ApplyFixAndDeploy": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "ParseDeployResult",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "CheckTaskStatus": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "ParseSuccessResult",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "WaitBeforePoll",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "HandleParseError",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "DidDeploySucceed": {
+      "main": [
+        [
+          {
+            "node": "FixBuiltResult",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "ParseErrorResult",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "EncodePatchPayload": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "ApplyFixAndDeploy",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "FetchBookPage": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "FetchReaderPage",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "FetchReaderPage": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "PrepareAiPrompt",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "FormTrigger": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "NormalizeInput",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "GetParseTaskStatus": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "CheckTaskStatus",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "GoogleGeminiModel": {
+      "ai_languageModel": [
+        [
+          {
+            "index": 0,
+            "node": "AnalyzeAndFixAgent",
+            "type": "ai_languageModel"
+          }
+        ]
+      ]
+    },
+    "NormalizeInput": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "ValidateCode",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "ParseDeployResult": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "DidDeploySucceed",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "ParseRepoContext": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "FetchBookPage",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "PrepareAiPrompt": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "AnalyzeAndFixAgent",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "PrepareReadContextArgs": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "ReadRepoContext",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "ReadRepoContext": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "ParseRepoContext",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "SetActiveParseTask": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "WaitBeforePoll",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "ShouldApplyFix": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "EncodePatchPayload",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "ParseErrorResult",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "TriggerParseTask": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "SetActiveParseTask",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "ValidateCode": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "GetKeycloakToken",
+            "type": "main"
+          }
+        ],
+        [
+          {
+            "index": 0,
+            "node": "InvalidCodeResult",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "WaitBeforePoll": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "GetParseTaskStatus",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "Webhook": {
+      "main": [
+        [
+          {
+            "index": 0,
+            "node": "NormalizeInput",
+            "type": "main"
+          }
+        ]
+      ]
+    },
+    "GetKeycloakToken": {
+      "main": [
+        [
+          {
+            "node": "GetBookCatalog",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GetBookCatalog": {
+      "main": [
+        [
+          {
+            "node": "FindExistingBook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FindExistingBook": {
+      "main": [
+        [
+          {
+            "node": "BookAlreadyExists",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BookAlreadyExists": {
+      "main": [
+        [
+          {
+            "node": "TriggerParseTask",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AddBook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HandleParseError": {
+      "main": [
+        [
+          {
+            "node": "PrepareReadContextArgs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AnalyzeAndFixAgent": {
+      "main": [
+        [
+          {
+            "node": "ParseAiOutput",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ParseAiOutput": {
+      "main": [
+        [
+          {
+            "node": "ShouldApplyFix",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}
