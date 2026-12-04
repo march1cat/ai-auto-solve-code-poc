@@ -1,6 +1,92 @@
-# EC Comic (Spring Boot)
+# EC Comic (Spring Boot + n8n AI Workflow)
 
-This Spring Boot application replaces the Node.js command-line entry point with HTTP endpoints. It keeps the original workspace layout (`books`, `storage`, `zips`, and `error`) and reads source-site selectors and paths from `application.yml`.
+EC Comic is a Spring Boot manga catalog, parser, downloader, and read-only WebDAV service paired with an **n8n + Google Gemini AI self-healing workflow**. It keeps the workspace layout (`books`, `storage`, `zips`, and `error`), reads source-site selectors and endpoints from `application.yml`, and uses an automated n8n pipeline to register books, track async parse tasks, and generate backward-compatible parser fixes with unit tests whenever a source page format changes.
+
+## n8n Automation & AI Self-Healing Workflow
+
+A key highlight of this project is the end-to-end **n8n automation workflow** exported in [`n8n/ec-comic-add-and-parse.json`](n8n/ec-comic-add-and-parse.json) alongside its repository helper script [`scripts/n8n-autofix.mjs`](scripts/n8n-autofix.mjs).
+
+It automates the full intake-to-parse lifecycle—from submitting a book code via a browser form or webhook, authenticating with Keycloak, deduplicating against the existing catalog, and polling async parse tasks, all the way to **AI-assisted root-cause analysis and code patching** when a parser failure occurs.
+
+### End-to-End Architecture
+
+```mermaid
+flowchart TD
+    Form["FormTrigger (/form/ec-comic-add-and-parse)"] --> Normalize["NormalizeInput & ValidateCode"]
+    Hook["Webhook (POST /webhook/ec-comic/add-and-parse)"] --> Normalize
+    Normalize -->|Invalid code| Invalid["InvalidCodeResult"]
+    Normalize -->|Valid code| Auth["GetKeycloakToken (OIDC)"]
+    Auth --> Catalog["GetBookCatalog & BookAlreadyExists"]
+    Catalog -->|New book| Add["AddBook (POST /api/books)"] --> Trigger["TriggerParseTask (POST /api/tasks)"]
+    Catalog -->|Existing book| Trigger
+    Trigger --> Poll["Polling Loop: WaitBeforePoll (5s) -> GetParseTaskStatus -> CheckTaskStatus"]
+    Poll -->|pending / progressing| Poll
+    Poll -->|done| Success["ParseSuccessResult"]
+    Poll -->|terminate / cancel / error| Err["HandleParseError"]
+
+    subgraph AI["AI Self-Healing Parser Pipeline"]
+        direction TB
+        Err --> Ctx["ReadRepoContext (scripts/n8n-autofix.mjs read-context)"]
+        Ctx --> Fetch["FetchBookPage & FetchReaderPage -> PrepareAiPrompt"]
+        Fetch --> Agent["AnalyzeAndFixAgent (LangChain AI Agent)"]
+        Gemini["GoogleGeminiModel (Google Gemini LLM)"] -.-> Agent
+        Agent --> ParseOut["ParseAiOutput (Resilient JSON Parser)"]
+        ParseOut --> Gate{"ShouldApplyFix (canAutoFix && edits > 0)"}
+        Gate -->|Yes| Patch["EncodePatchPayload -> ApplyFixAndDeploy (apply-only)"]
+        Patch --> PatchOk{"DidDeploySucceed"}
+        PatchOk -->|Yes| CodeUpdated["FixBuiltResult (Changes written for manual review & build)"]
+        Gate -->|No| ErrOut["ParseErrorResult (Diagnostics + AI analysis)"]
+        PatchOk -->|No| ErrOut
+    end
+```
+
+### AI Node Deep Dive (`AnalyzeAndFixAgent` + `GoogleGeminiModel`)
+
+When a parse task terminates with an error, the workflow automatically enters the AI self-healing branch:
+
+1. **Context Gathering (`ReadRepoContext`, `FetchBookPage`, `FetchReaderPage`, `PrepareAiPrompt`)**
+   - Executes `scripts/n8n-autofix.mjs read-context` against the mounted repository to read `ComicService.java`, `application.yml`, and `ComicServiceTest.java`, extract the failing chapter code, and resolve source URL templates dynamically from configuration.
+   - Fetches the failing catalog and reader pages and trims the HTML down to high-signal title, chapter-list, and `<script>` snippets so the LLM receives focused evidence without prompt bloat.
+2. **AI Diagnosis & Patch Generation (`AnalyzeAndFixAgent` + `GoogleGeminiModel`)**
+   - Uses n8n's LangChain AI Agent node (`@n8n/n8n-nodes-langchain.agent`) connected to Google Gemini (`@n8n/n8n-nodes-langchain.lmChatGoogleGemini`, `temperature: 0.1`).
+   - Enforces strict engineering guardrails in its system prompt:
+     - **100% Backward Compatibility**: Never removes, replaces, or weakens existing `READER_RECORD_LAYOUTS` entries or existing catalog/reader parsing rules; new layouts must coexist cleanly without breaking previously supported comics.
+     - **Mandatory Regression Unit Tests**: Whenever `canAutoFix: true` modifies `ComicService.java`, the AI must also append a new `@Test` regression case in `src/test/java/ind/ec/comic/service/ComicServiceTest.java` without altering existing tests.
+     - **Safe Abstention**: For transient network failures, 404/deleted titles, or ambiguous external outages, the agent returns `canAutoFix: false` and `edits: []` so repository files remain untouched.
+   - Produces a structured JSON object containing `canAutoFix`, `rootCause`, `summary`, and verbatim `search`/`replace` `edits`.
+3. **Resilient Output Parsing (`ParseAiOutput`)**
+   - Extracts and normalizes the JSON response even if the model wraps output in closed or unclosed markdown fences, preventing structured-output parser failures.
+4. **Guarded File Patching (`EncodePatchPayload` -> `ApplyFixAndDeploy`)**
+   - Encodes the `edits` array in UTF-8 Base64 and invokes `scripts/n8n-autofix.mjs apply-only`.
+   - Enforces a strict file-path allowlist (`src/main/`, `src/test/`, `pom.xml`), blocks path traversal, and preserves original LF/CRLF line endings.
+   - **Human-in-the-loop by design**: The workflow writes the proposed code and unit-test edits directly to disk without automatically rebuilding or restarting the service (no JDK/Maven required inside the n8n container). Developers can review `git diff`, run `mvn test`, and deploy once verified.
+
+### Setting Up the n8n Workflow
+
+1. **Docker prerequisites for n8n**:
+   - Mount this repository into your n8n container at `/workspace/EcComic` (read-write so `apply-only` can write proposed patches).
+   - On n8n v2.0+, enable the `Execute Command` node by setting `NODES_EXCLUDE=[]` (or removing `n8n-nodes-base.executeCommand` from `NODES_EXCLUDE`).
+2. **Import the workflow**:
+   - In n8n, import [`n8n/ec-comic-add-and-parse.json`](n8n/ec-comic-add-and-parse.json).
+3. **Configure environment placeholders & credentials**:
+   - In `NormalizeInput`, update `ecComicBaseUrl`, `keycloakTokenUrl` (replace `<KEYCLOAK_HOST>`), `keycloakClientId`, and `ecComicRepoPath` if your paths differ.
+   - In `GetKeycloakToken`, replace `<KEYCLOAK_USERNAME>` and `<KEYCLOAK_PASSWORD>` with a Keycloak user that holds the `system-maintainer` role.
+   - In `GoogleGeminiModel`, attach your **Google Gemini (PaLM) API** credential and choose your preferred Gemini model.
+4. **Trigger the workflow**:
+   - **Browser Form**: Open `http://<n8n-host>:5678/form/ec-comic-add-and-parse` and submit a book `code`.
+   - **Webhook**:
+     ```sh
+     curl -X POST http://<n8n-host>:5678/webhook/ec-comic/add-and-parse \
+       -H "Content-Type: application/json" \
+       -d '{"code":"1001","title":"","completed":false,"is18Limit":false}'
+     ```
+5. **Review & deploy AI-generated patches**:
+   - When the workflow returns `status: "code_updated"`, inspect the changes, run the full test suite (including the AI-added regression test), and rebuild:
+     ```sh
+     git diff
+     mvn test
+     mvn package
+     ```
 
 ## Run
 
@@ -10,16 +96,16 @@ Requires Java 17 and Maven:
 mvn spring-boot:run
 ```
 
-On Windows, run `build.bat` from Explorer or a command prompt to create `target\ec-comic-1.0.0.jar`.
+On Windows, run `build.bat` from Explorer or a command prompt to test, build `target\ec-comic-1.0.0.jar`, and deploy.
 
 Override the workspace with `COMIC_WORKSPACE` or edit `comic.workspace` in `src/main/resources/application.yml`.
 
 ## Run with Docker Compose
 
-Build the executable JAR, then start the container:
+Build the executable JAR (runs unit tests), then start the container:
 
 ```sh
-mvn -DskipTests package
+mvn package
 docker compose up -d
 ```
 
