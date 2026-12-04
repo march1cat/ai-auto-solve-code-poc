@@ -13,7 +13,6 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -33,21 +32,6 @@ import org.springframework.security.web.SecurityFilterChain;
 public class SecurityConfig {
     public static final String ROLE_SYSTEM_MAINTAINER = "system-maintainer";
     public static final String ROLE_READONLY_USER = "readonly-user";
-    public static final String ROLE_ALLOW_18_LIMITED = "allow-18-limited";
-    public static final String AUTHORITY_ALLOW_18_LIMITED = "ROLE_" + ROLE_ALLOW_18_LIMITED;
-
-    public static boolean canView18Limited(Authentication authentication, KeycloakProperties properties) {
-        if (!properties.isEnabled()) {
-            return true;
-        }
-        if (authentication == null || !authentication.isAuthenticated()) {
-            return false;
-        }
-        return authentication.getAuthorities().stream()
-                .map(GrantedAuthority::getAuthority)
-                .anyMatch(AUTHORITY_ALLOW_18_LIMITED::equals);
-    }
-
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http, KeycloakProperties properties) throws Exception {
         http.csrf(AbstractHttpConfigurer::disable)

@@ -49,8 +49,7 @@ let currentProfile = {
   username: '',
   roles: [],
   maintainer: false,
-  readonly: false,
-  allow18Limited: false
+  readonly: false
 };
 
 function tokenStorageKey() {
@@ -220,8 +219,7 @@ async function initializeAuth() {
       username: 'anonymous',
       roles: [],
       maintainer: true,
-      readonly: true,
-      allow18Limited: true
+      readonly: true
     };
     applyRoleVisibility(currentProfile);
     document.body.classList.remove('auth-pending');
@@ -311,10 +309,6 @@ export function isMaintainer() {
   return Boolean(currentProfile.maintainer);
 }
 
-export function canView18Limited() {
-  return Boolean(currentProfile.allow18Limited);
-}
-
 export function hasRole(role) {
   const normalized = role.startsWith('ROLE_') ? role : `ROLE_${role}`;
   return Array.isArray(currentProfile.roles) && currentProfile.roles.includes(normalized);
@@ -367,4 +361,4 @@ export function logout() {
   }
 }
 
-window.ecAuth = { authReady, authFetch, getAccessToken, logout, getProfile, isMaintainer, canView18Limited, hasRole };
+window.ecAuth = { authReady, authFetch, getAccessToken, logout, getProfile, isMaintainer, hasRole };

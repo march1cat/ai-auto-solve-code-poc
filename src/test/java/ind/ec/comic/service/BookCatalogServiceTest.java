@@ -29,22 +29,16 @@ class BookCatalogServiceTest {
     }
 
     @Test
-    void defaultsIs18LimitToFalseAndPersistsExactJsonPropertyName() throws Exception {
-        BookEntry added = catalogService.add(new BookEntry("1001", "Normal Manga", null, null, null, null));
+    void defaultsCompletionFlagAndPersistsCatalogWithoutAgeRating() throws Exception {
+        BookEntry added = catalogService.add(new BookEntry("1001", "Normal Manga", null, null, null));
         assertThat(added.completed()).isFalse();
-        assertThat(added.is18Limit()).isFalse();
-
-        BookEntry adult = catalogService.add(new BookEntry("1002", "Adult Manga", null, null, true, true));
-        assertThat(adult.completed()).isTrue();
-        assertThat(adult.is18Limit()).isTrue();
 
         String rawJson = Files.readString(tempDir.resolve("book-catalog.json"));
-        assertThat(rawJson).contains("\"is18Limit\" : false");
-        assertThat(rawJson).contains("\"is18Limit\" : true");
+        assertThat(rawJson).doesNotContain("is18Limit");
     }
 
     @Test
-    void normalizesLegacyCatalogEntriesMissingIs18LimitToFalse() throws Exception {
+    void ignoresLegacyAgeRatingFieldsWhenReadingCatalog() throws Exception {
         String legacyJson = """
                 [
                   {
@@ -52,7 +46,8 @@ class BookCatalogServiceTest {
                     "title": "Legacy Manga",
                     "lastParsedAt": null,
                     "lastDownloadedAt": null,
-                    "completed": true
+                    "completed": true,
+                    "is18Limit": true
                   }
                 ]
                 """;
@@ -62,12 +57,13 @@ class BookCatalogServiceTest {
         assertThat(books).hasSize(1);
         assertThat(books.get(0).code()).isEqualTo("legacy-1");
         assertThat(books.get(0).completed()).isTrue();
-        assertThat(books.get(0).is18Limit()).isFalse();
+        catalogService.updateCompletion("legacy-1", false);
+        assertThat(Files.readString(tempDir.resolve("book-catalog.json"))).doesNotContain("is18Limit");
     }
 
     @Test
-    void preservesAndUpdatesIs18LimitAcrossCatalogOperations() {
-        catalogService.add(new BookEntry("2001", "", null, null, false, true));
+    void preservesCompletionAndTimestampsAcrossCatalogOperations() {
+        catalogService.add(new BookEntry("2001", "", null, null, false));
 
         catalogService.fillTitleIfBlank("2001", "Discovered Title");
         catalogService.markParsed("2001");
@@ -75,20 +71,11 @@ class BookCatalogServiceTest {
         BookEntry afterCompletion = catalogService.updateCompletion("2001", true);
         assertThat(afterCompletion.title()).isEqualTo("Discovered Title");
         assertThat(afterCompletion.completed()).isTrue();
-        assertThat(afterCompletion.is18Limit()).isTrue();
         assertThat(afterCompletion.lastParsedAt()).isNotNull();
         assertThat(afterCompletion.lastDownloadedAt()).isNotNull();
 
-        // Update title with null is18Limit preserves existing true value.
-        BookEntry afterRename = catalogService.update("2001", new BookEntry("2001", "Renamed", null, null, null, null));
+        BookEntry afterRename = catalogService.update("2001", new BookEntry("2001", "Renamed", null, null, null));
         assertThat(afterRename.title()).isEqualTo("Renamed");
         assertThat(afterRename.completed()).isTrue();
-        assertThat(afterRename.is18Limit()).isTrue();
-
-        // Toggle is18Limit explicitly to false.
-        BookEntry afterToggle = catalogService.updateIs18Limit("2001", false);
-        assertThat(afterToggle.is18Limit()).isFalse();
-        assertThat(afterToggle.completed()).isTrue();
-        assertThat(afterToggle.title()).isEqualTo("Renamed");
     }
 }

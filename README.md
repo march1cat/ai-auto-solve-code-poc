@@ -112,7 +112,7 @@ The comic catalog, parser, downloader, Web UI, and WebDAV endpoint provide the a
      ```sh
      curl -X POST http://<n8n-host>:5678/webhook/ec-comic/add-and-parse \
        -H "Content-Type: application/json" \
-       -d '{"code":"1001","title":"","completed":false,"is18Limit":false}'
+       -d '{"code":"1001","title":"","completed":false}'
      ```
 5. **Review & deploy AI-generated patches**:
    - When the workflow returns `status: "code_updated"`, inspect the changes, run the full test suite (including the AI-added regression test), and rebuild:
@@ -171,7 +171,6 @@ Keycloak Client (`ec-comic`) setup in realm `ec-system-realm`:
 Role-based access control (Realm or Client roles):
 - `system-maintainer`: Full access to all Web UI pages and APIs (add/edit/delete books, parse/download/zip/check, task queue, viewer, ZIP downloads).
 - `readonly-user`: Read-only access to home (`/`), book list (`/books.html` without mutation buttons), viewer (`/viewer.html`), and ZIP downloads (`/downloads.html`). Blocked from `/add-book.html`, `/tasks.html`, and all mutation/task APIs (`403 Forbidden`).
-- `allow-18-limited`: Required (in addition to `system-maintainer` or `readonly-user`) to view or access books marked `is18Limit: true` in `/api/books`, `/api/tasks`, metadata, and archive endpoints. Users without this role only see `is18Limit: false` entries and receive `403 Forbidden` if accessing an `is18Limit: true` book directly.
 - Users without `system-maintainer` or `readonly-user` receive `403 Forbidden` on both the UI and `/api/**` (except `/api/health`, `/api/auth/config`, and `/api/auth/me`).
 
 > Security note: Without PKCE, an authorization code is less protected if intercepted. HTTP also exposes the login session and tokens to anyone able to observe the network traffic. Use this configuration only on a trusted network; HTTPS with PKCE is recommended.
@@ -180,7 +179,7 @@ Role-based access control (Realm or Client roles):
 
 Open `http://localhost:8080/` for the dashboard. The cards link to the manga list, add-manga form, task manager, and ZIP downloads. The list lets you add or edit a title, remove an entry, open a book viewer, and enqueue parse, download, or ZIP tasks. The task manager shows task state and progress, and lets users inspect progressing tasks or cancel active tasks. Incomplete-chapter checks remain available directly from the book list. The viewer lists parsed chapters and page counts, with page buttons that open image previews in a lightbox. ZIP files can be browsed and downloaded from the downloads page or from a book's ZIP-files link.
 
-The code/title catalog is stored in `comic.workspace/book-catalog.json`, including the completion flag (`completed`), 18+ age-limit flag (`is18Limit`, defaulting to `false`), and most recent successful parse/download timestamps. Parsed chapter metadata and downloaded files remain in `books/` and `storage/`. Chapter text files start with a `# ` title line; volume entries use `vol-####.txt`, while numbered chapter filenames remain unchanged. Removing a catalog entry does not delete those files.
+The code/title catalog is stored in `comic.workspace/book-catalog.json`, including the completion flag (`completed`) and most recent successful parse/download timestamps. Parsed chapter metadata and downloaded files remain in `books/` and `storage/`. Chapter text files start with a `# ` title line; volume entries use `vol-####.txt`, while numbered chapter filenames remain unchanged. Removing a catalog entry does not delete those files.
 
 ## API
 
@@ -202,11 +201,10 @@ Book operations remain available as synchronous endpoints. The task endpoints en
 | POST | `/api/books/index` | Export `zips/index.txt` |
 | GET | `/api/books` | List saved manga codes and titles |
 | GET | `/api/books/{bookCode}/metadata` | Read saved chapter and image metadata for the book viewer |
-| POST | `/api/books` | Add a manga code, title, and optional `completed` / `is18Limit` flags |
-| PUT | `/api/books/{bookCode}` | Update a saved title (and optional `completed` / `is18Limit` flags) |
+| POST | `/api/books` | Add a manga code, title, and optional `completed` flag |
+| PUT | `/api/books/{bookCode}` | Update a saved title (and optional `completed` flag) |
 | DELETE | `/api/books/{bookCode}` | Remove a code from the catalog |
 | PUT | `/api/books/{bookCode}/completion` | Set the book's completion flag (`completed`) |
-| PUT | `/api/books/{bookCode}/is18limit` | Set the book's 18+ age-limit flag (`is18Limit`) |
 | GET | `/api/tasks` | List tasks and their state/progress |
 | POST | `/api/tasks` | Enqueue a `parse`, `download`, or `zip` task (`bookCode`, `type`) |
 | GET | `/api/tasks/{taskId}` | Read one task |

@@ -1,6 +1,6 @@
 package ind.ec.comic.service;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import ind.ec.comic.config.ComicProperties;
@@ -35,22 +35,6 @@ public class BookCatalogService {
         }
     }
 
-    public synchronized List<BookEntry> list(boolean include18Limited) {
-        List<BookEntry> all = list();
-        if (include18Limited) return all;
-        return all.stream().filter(book -> !Boolean.TRUE.equals(book.is18Limit())).toList();
-    }
-
-    public synchronized boolean is18Limit(String code) {
-        if (code == null || code.isBlank()) return false;
-        String trimmed = code.trim();
-        return list().stream()
-                .filter(book -> book.code().equalsIgnoreCase(trimmed))
-                .findFirst()
-                .map(book -> Boolean.TRUE.equals(book.is18Limit()))
-                .orElse(false);
-    }
-
     public synchronized BookEntry add(BookEntry entry) {
         validate(entry);
         if (list().stream().anyMatch(book -> book.code().equalsIgnoreCase(entry.code())))
@@ -72,8 +56,7 @@ public class BookCatalogService {
         BookEntry previous = books.get(index);
         BookEntry updated = new BookEntry(previous.code(), entry.title().trim(), previous.lastParsedAt(),
                 previous.lastDownloadedAt(),
-                entry.completed() == null ? previous.completed() : entry.completed(),
-                entry.is18Limit() == null ? previous.is18Limit() : entry.is18Limit());
+                entry.completed() == null ? previous.completed() : entry.completed());
         books.set(index, updated);
         save(books);
         return updated;
@@ -95,7 +78,7 @@ public class BookCatalogService {
             BookEntry book = books.get(i);
             if (!book.code().equalsIgnoreCase(code) || (book.title() != null && !book.title().isBlank())) continue;
             books.set(i, new BookEntry(book.code(), discoveredTitle.trim(), book.lastParsedAt(),
-                    book.lastDownloadedAt(), book.completed(), book.is18Limit()));
+                    book.lastDownloadedAt(), book.completed()));
             save(books);
             return;
         }
@@ -107,21 +90,7 @@ public class BookCatalogService {
             BookEntry book = books.get(i);
             if (!book.code().equalsIgnoreCase(code)) continue;
             BookEntry updated = new BookEntry(book.code(), book.title(), book.lastParsedAt(), book.lastDownloadedAt(),
-                    completed, book.is18Limit());
-            books.set(i, updated);
-            save(books);
-            return updated;
-        }
-        throw new IllegalArgumentException("Book code not found: " + code);
-    }
-
-    public synchronized BookEntry updateIs18Limit(String code, boolean is18Limit) {
-        var books = new java.util.ArrayList<>(list());
-        for (int i = 0; i < books.size(); i++) {
-            BookEntry book = books.get(i);
-            if (!book.code().equalsIgnoreCase(code)) continue;
-            BookEntry updated = new BookEntry(book.code(), book.title(), book.lastParsedAt(), book.lastDownloadedAt(),
-                    book.completed(), is18Limit);
+                    completed);
             books.set(i, updated);
             save(books);
             return updated;
@@ -135,8 +104,8 @@ public class BookCatalogService {
             BookEntry book = books.get(i);
             if (!book.code().equalsIgnoreCase(code)) continue;
             books.set(i, parsed
-                    ? new BookEntry(book.code(), book.title(), timestamp, book.lastDownloadedAt(), book.completed(), book.is18Limit())
-                    : new BookEntry(book.code(), book.title(), book.lastParsedAt(), timestamp, book.completed(), book.is18Limit()));
+                    ? new BookEntry(book.code(), book.title(), timestamp, book.lastDownloadedAt(), book.completed())
+                    : new BookEntry(book.code(), book.title(), book.lastParsedAt(), timestamp, book.completed()));
             save(books);
             return;
         }
@@ -144,8 +113,7 @@ public class BookCatalogService {
 
     private BookEntry normalize(BookEntry entry) {
         return new BookEntry(entry.code(), entry.title(), entry.lastParsedAt(), entry.lastDownloadedAt(),
-                entry.completed() == null ? Boolean.FALSE : entry.completed(),
-                entry.is18Limit() == null ? Boolean.FALSE : entry.is18Limit());
+                entry.completed() == null ? Boolean.FALSE : entry.completed());
     }
 
     private void validate(BookEntry entry) {
@@ -160,8 +128,7 @@ public class BookCatalogService {
 
     private BookEntry clean(BookEntry entry) {
         return new BookEntry(entry.code().trim(), entry.title() == null ? "" : entry.title().trim(), null, null,
-                entry.completed() == null ? Boolean.FALSE : entry.completed(),
-                entry.is18Limit() == null ? Boolean.FALSE : entry.is18Limit());
+                entry.completed() == null ? Boolean.FALSE : entry.completed());
     }
 
     private void save(List<BookEntry> books) {
@@ -176,13 +143,12 @@ public class BookCatalogService {
         }
     }
 
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record BookEntry(
             String code,
             String title,
             Instant lastParsedAt,
             Instant lastDownloadedAt,
-            Boolean completed,
-            @JsonProperty("is18Limit") Boolean is18Limit) {}
+            Boolean completed) {}
     public record CompletionRequest(boolean completed) {}
-    public record Is18LimitRequest(@JsonProperty("is18Limit") boolean is18Limit) {}
 }

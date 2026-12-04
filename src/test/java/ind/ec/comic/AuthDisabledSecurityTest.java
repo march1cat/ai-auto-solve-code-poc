@@ -33,8 +33,7 @@ class AuthDisabledSecurityTest {
                 .andExpect(jsonPath("$.authEnabled").value(false))
                 .andExpect(jsonPath("$.username").value("anonymous"))
                 .andExpect(jsonPath("$.maintainer").value(true))
-                .andExpect(jsonPath("$.readonly").value(true))
-                .andExpect(jsonPath("$.allow18Limited").value(true));
+                .andExpect(jsonPath("$.readonly").value(true));
 
         mockMvc.perform(get("/api/books"))
                 .andExpect(status().isOk());

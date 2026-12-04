@@ -16,7 +16,6 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
     private static final String MAINTAINER_AUTHORITY = "ROLE_" + SecurityConfig.ROLE_SYSTEM_MAINTAINER;
     private static final String READONLY_AUTHORITY = "ROLE_" + SecurityConfig.ROLE_READONLY_USER;
-    private static final String ALLOW_18_LIMITED_AUTHORITY = SecurityConfig.AUTHORITY_ALLOW_18_LIMITED;
 
     private final KeycloakProperties properties;
 
@@ -46,12 +45,11 @@ public class AuthController {
                     null,
                     List.of(),
                     true,
-                    true,
                     true
             );
         }
         if (authentication == null || !authentication.isAuthenticated()) {
-            return new UserProfile(false, true, "anonymous", null, null, null, List.of(), false, false, false);
+            return new UserProfile(false, true, "anonymous", null, null, null, List.of(), false, false);
         }
         List<String> roles = authentication.getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)
@@ -59,7 +57,6 @@ public class AuthController {
                 .toList();
         boolean maintainer = roles.contains(MAINTAINER_AUTHORITY);
         boolean readonly = maintainer || roles.contains(READONLY_AUTHORITY);
-        boolean allow18Limited = roles.contains(ALLOW_18_LIMITED_AUTHORITY);
 
         if (authentication.getPrincipal() instanceof Jwt jwt) {
             String username = firstNonBlank(
@@ -76,8 +73,7 @@ public class AuthController {
                     jwt.getSubject(),
                     roles,
                     maintainer,
-                    readonly,
-                    allow18Limited
+                    readonly
             );
         }
         return new UserProfile(
@@ -89,8 +85,7 @@ public class AuthController {
                 authentication.getName(),
                 roles,
                 maintainer,
-                readonly,
-                allow18Limited
+                readonly
         );
     }
 
@@ -114,7 +109,6 @@ public class AuthController {
             String subject,
             List<String> roles,
             boolean maintainer,
-            boolean readonly,
-            boolean allow18Limited
+            boolean readonly
     ) {}
 }

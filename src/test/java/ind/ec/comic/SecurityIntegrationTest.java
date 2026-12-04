@@ -70,7 +70,7 @@ class SecurityIntegrationTest {
 
     @Test
     void systemMaintainerHasFullApiAndProfileAccess() throws Exception {
-        Jwt jwt = buildJwt("maintainer-token", "maintainer-user", List.of("system-maintainer"), List.of("allow-18-limited"));
+        Jwt jwt = buildJwt("maintainer-token", "maintainer-user", List.of("system-maintainer"), List.of());
         when(jwtDecoder.decode("maintainer-token")).thenReturn(jwt);
 
         mockMvc.perform(get("/api/auth/me").header("Authorization", "Bearer maintainer-token"))
@@ -79,9 +79,7 @@ class SecurityIntegrationTest {
                 .andExpect(jsonPath("$.username").value("maintainer-user"))
                 .andExpect(jsonPath("$.maintainer").value(true))
                 .andExpect(jsonPath("$.readonly").value(true))
-                .andExpect(jsonPath("$.allow18Limited").value(true))
-                .andExpect(jsonPath("$.roles[?(@ == 'ROLE_system-maintainer')]").exists())
-                .andExpect(jsonPath("$.roles[?(@ == 'ROLE_allow-18-limited')]").exists());
+                .andExpect(jsonPath("$.roles[?(@ == 'ROLE_system-maintainer')]").exists());
 
         mockMvc.perform(get("/api/books").header("Authorization", "Bearer maintainer-token"))
                 .andExpect(status().isOk());
@@ -95,103 +93,13 @@ class SecurityIntegrationTest {
         mockMvc.perform(post("/api/books")
                         .header("Authorization", "Bearer maintainer-token")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"code\":\"age-test-1\",\"title\":\"Age Test\",\"is18Limit\":true}"))
+                        .content("{\"code\":\"age-test-1\",\"title\":\"Age Test\"}"))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.code").value("age-test-1"))
-                .andExpect(jsonPath("$.is18Limit").value(true));
+                .andExpect(jsonPath("$.code").value("age-test-1"));
 
-        mockMvc.perform(put("/api/books/age-test-1/is18limit")
-                        .header("Authorization", "Bearer maintainer-token")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"is18Limit\":false}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.is18Limit").value(false));
 
         mockMvc.perform(delete("/api/books/age-test-1").header("Authorization", "Bearer maintainer-token"))
                 .andExpect(status().isNoContent());
-    }
-
-    @Test
-    void onlyUsersWithAllow18LimitedRoleCanSeeOrAccessIs18LimitBooks() throws Exception {
-        Jwt maintainerWith18 = buildJwt("m18-token", "admin18", List.of("system-maintainer"), List.of("allow-18-limited"));
-        Jwt maintainerNo18 = buildJwt("m-no18-token", "admin-no18", List.of("system-maintainer"), List.of());
-        Jwt readonlyWith18 = buildJwt("r18-token", "reader18", List.of(), List.of("readonly-user", "allow-18-limited"));
-        Jwt readonlyNo18 = buildJwt("r-no18-token", "reader-no18", List.of(), List.of("readonly-user"));
-        Jwt only18Role = buildJwt("only18-token", "only18", List.of(), List.of("allow-18-limited"));
-
-        when(jwtDecoder.decode("m18-token")).thenReturn(maintainerWith18);
-        when(jwtDecoder.decode("m-no18-token")).thenReturn(maintainerNo18);
-        when(jwtDecoder.decode("r18-token")).thenReturn(readonlyWith18);
-        when(jwtDecoder.decode("r-no18-token")).thenReturn(readonlyNo18);
-        when(jwtDecoder.decode("only18-token")).thenReturn(only18Role);
-
-        // Seed one normal book and one 18+ book.
-        mockMvc.perform(post("/api/books")
-                        .header("Authorization", "Bearer m18-token")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"code\":\"normal-book\",\"title\":\"Normal\",\"is18Limit\":false}"))
-                .andExpect(status().isCreated());
-        mockMvc.perform(post("/api/books")
-                        .header("Authorization", "Bearer m18-token")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"code\":\"adult-book\",\"title\":\"Adult\",\"is18Limit\":true}"))
-                .andExpect(status().isCreated());
-
-        try {
-            // Readonly without allow-18-limited: only sees normal-book and gets 403 on adult-book endpoints.
-            mockMvc.perform(get("/api/auth/me").header("Authorization", "Bearer r-no18-token"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.allow18Limited").value(false));
-            mockMvc.perform(get("/api/books").header("Authorization", "Bearer r-no18-token"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$[?(@.code == 'normal-book')]").exists())
-                    .andExpect(jsonPath("$[?(@.code == 'adult-book')]").doesNotExist());
-            mockMvc.perform(get("/api/books/adult-book/metadata").header("Authorization", "Bearer r-no18-token"))
-                    .andExpect(status().isForbidden());
-            mockMvc.perform(get("/api/books/adult-book/archives").header("Authorization", "Bearer r-no18-token"))
-                    .andExpect(status().isForbidden());
-            mockMvc.perform(get("/api/books/adult-book/archives/ch1.zip").header("Authorization", "Bearer r-no18-token"))
-                    .andExpect(status().isForbidden());
-
-            // Readonly with allow-18-limited: sees both books and passes 403 check (404 because no files exist).
-            mockMvc.perform(get("/api/auth/me").header("Authorization", "Bearer r18-token"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.allow18Limited").value(true));
-            mockMvc.perform(get("/api/books").header("Authorization", "Bearer r18-token"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$[?(@.code == 'normal-book')]").exists())
-                    .andExpect(jsonPath("$[?(@.code == 'adult-book')]").exists());
-            mockMvc.perform(get("/api/books/adult-book/metadata").header("Authorization", "Bearer r18-token"))
-                    .andExpect(status().isNotFound());
-            mockMvc.perform(get("/api/books/adult-book/archives").header("Authorization", "Bearer r18-token"))
-                    .andExpect(status().isNotFound());
-
-            // Maintainer without allow-18-limited: cannot see or mutate adult-book.
-            mockMvc.perform(get("/api/auth/me").header("Authorization", "Bearer m-no18-token"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.maintainer").value(true))
-                    .andExpect(jsonPath("$.allow18Limited").value(false));
-            mockMvc.perform(get("/api/books").header("Authorization", "Bearer m-no18-token"))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$[?(@.code == 'normal-book')]").exists())
-                    .andExpect(jsonPath("$[?(@.code == 'adult-book')]").doesNotExist());
-            mockMvc.perform(get("/api/books/adult-book/metadata").header("Authorization", "Bearer m-no18-token"))
-                    .andExpect(status().isForbidden());
-            mockMvc.perform(put("/api/books/adult-book/is18limit")
-                            .header("Authorization", "Bearer m-no18-token")
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"is18Limit\":false}"))
-                    .andExpect(status().isForbidden());
-            mockMvc.perform(delete("/api/books/adult-book").header("Authorization", "Bearer m-no18-token"))
-                    .andExpect(status().isForbidden());
-
-            // User with only allow-18-limited (no base role) is still denied.
-            mockMvc.perform(get("/api/books").header("Authorization", "Bearer only18-token"))
-                    .andExpect(status().isForbidden());
-        } finally {
-            mockMvc.perform(delete("/api/books/normal-book").header("Authorization", "Bearer m18-token"));
-            mockMvc.perform(delete("/api/books/adult-book").header("Authorization", "Bearer m18-token"));
-        }
     }
 
     @Test
@@ -234,11 +142,6 @@ class SecurityIntegrationTest {
                         .content("{\"completed\":true}"))
                 .andExpect(status().isForbidden());
 
-        mockMvc.perform(put("/api/books/1234/is18limit")
-                        .header("Authorization", "Bearer readonly-token")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"is18Limit\":true}"))
-                .andExpect(status().isForbidden());
 
         mockMvc.perform(delete("/api/books/1234").header("Authorization", "Bearer readonly-token"))
                 .andExpect(status().isForbidden());

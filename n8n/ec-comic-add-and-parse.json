@@ -39,20 +39,6 @@
                   }
                 ]
               }
-            },
-            {
-              "fieldLabel": "is18Limit",
-              "fieldType": "dropdown",
-              "fieldOptions": {
-                "values": [
-                  {
-                    "option": "false"
-                  },
-                  {
-                    "option": "true"
-                  }
-                ]
-              }
             }
           ]
         },
@@ -119,12 +105,6 @@
               "name": "completed",
               "type": "boolean",
               "value": "={{ String($json.completed ?? $json.body?.completed ?? false).toLowerCase() === 'true' }}"
-            },
-            {
-              "id": "field-is18limit",
-              "name": "is18Limit",
-              "type": "boolean",
-              "value": "={{ String($json.is18Limit ?? $json.body?.is18Limit ?? false).toLowerCase() === 'true' }}"
             },
             {
               "id": "field-eccomic-url",
@@ -254,7 +234,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ code: $('NormalizeInput').first().json.code, title: $('NormalizeInput').first().json.title, completed: $('NormalizeInput').first().json.completed, is18Limit: $('NormalizeInput').first().json.is18Limit }) }}",
+        "jsonBody": "={{ JSON.stringify({ code: $('NormalizeInput').first().json.code, title: $('NormalizeInput').first().json.title, completed: $('NormalizeInput').first().json.completed }) }}",
         "options": {}
       }
     },
